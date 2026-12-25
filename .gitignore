@@ -179,3 +179,16 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# DompetKu: rahasia dan data keuangan pribadi
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+*.xlsx
+*.csv
+*.ogg
+*.oga
+*.pem
+*.key
