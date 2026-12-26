@@ -166,3 +166,7 @@ itu menghapus isi tabel, jadi jangan pernah memakai database asli.
 Untuk mencoba di laptop, jalankan `python -m dompetku`. Selama bot aktif di server,
 perintah ini menolak berjalan. Opsi `--lokal` mengambil alih dan memutus sambungan ke
 server; kembalikan dengan `--pasang`.
+
+## Lisensi
+
+[MIT](LICENSE). Bebas dipakai dan diubah, asalkan pemberitahuan hak cipta tetap dicantumkan.
