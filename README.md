@@ -1,48 +1,148 @@
-# Dompetku
-Personal finance assistant powered by Telegram and voice notes.
+# DompetKu
 
-## Menjalankan di Windows (PowerShell)
+Asisten keuangan pribadi di Telegram. Ucapkan pengeluaranmu lewat Voice Note, periksa
+hasilnya, lalu tekan **Simpan**. Sisa saldo langsung tampil.
+
+**Status: siap digunakan.** Bot berjalan di server, jadi laptop tidak perlu menyala.
+
+> Satu bot hanya melayani satu orang, yaitu pemiliknya. Pesan dari orang lain diabaikan.
+> Kalau ingin memakainya juga, [pasang bot milikmu sendiri](#memasang-bot-sendiri).
+
+## Cara memakai
+
+### 1. Atur saldo awal
+
+Cukup sekali di awal. Kirim ke bot:
+
+```text
+/saldoawal 500rb
+```
+
+### 2. Catat transaksi
+
+Kirim Voice Note (maksimal 3 menit) atau tulis kalimat biasa. Satu pesan boleh berisi
+banyak transaksi:
+
+> Tadi beli kopi 25 ribu, bensin gocap, terus dapat transferan sejuta setengah
+
+### 3. Periksa, lalu pilih tombol
+
+```text
+Saya menemukan 3 transaksi:
+1. Keluar - beli kopi: Rp25.000
+2. Keluar - bensin: Rp50.000
+3. Masuk - transferan: Rp1.500.000
+
+Belum disimpan. Sudah benar?
+[Simpan] [Ubah] [Batal]
+```
+
+| Tombol | Fungsi |
+|---|---|
+| **Simpan** | Menyimpan semua transaksi dan menampilkan sisa saldo |
+| **Ubah** | Memperbaiki daftar. Balas pertanyaan bot, misalnya "kopi harusnya 30 ribu, hapus nomor 2" |
+| **Batal** | Membuang daftar tanpa menyimpan |
+
+Tidak ada yang tersimpan sebelum **Simpan** ditekan. Kalau nominalnya belum jelas,
+tombol Simpan baru muncul setelah kamu melengkapinya lewat **Ubah**.
+
+### Daftar perintah
+
+| Perintah | Fungsi |
+|---|---|
+| `/start` | Menampilkan petunjuk |
+| `/saldo` | Melihat sisa saldo |
+| `/saldoawal 500rb` | Mengatur saldo awal |
+| `/masuk 1jt gaji` | Mencatat pemasukan, langsung tersimpan |
+| `/keluar 25rb kopi` | Mencatat pengeluaran, langsung tersimpan |
+
+Nominal bisa ditulis `25000`, `25.000`, `25rb`, `25 ribu`, atau `1,5jt`.
+
+### Kalau ada masalah
+
+| Yang terjadi | Yang dilakukan |
+|---|---|
+| "AI sedang sibuk" | Tidak ada yang tersimpan. Kirim ulang sebentar lagi, atau pakai `/masuk` dan `/keluar` |
+| "Maaf, ada gangguan" | Cek `/saldo` dulu sebelum mencatat ulang |
+| "Daftar ini sudah tidak aktif" | Daftarnya sudah disimpan, dibatalkan, atau dikoreksi. Cek `/saldo` |
+| Bot salah dengar | Tekan **Ubah**, atau **Batal** lalu rekam ulang |
+
+### Batasan saat ini
+
+- Transaksi yang sudah disimpan belum bisa dihapus atau diubah lewat bot.
+- Hanya ada satu saldo total, belum dipisah per dompet atau rekening.
+- Belum ada dashboard dan sambungan ke Excel Online.
+
+## Memasang bot sendiri
+
+Semua layanan di bawah punya paket gratis.
+
+### 1. Siapkan empat nilai
+
+| Nama | Cara mendapatkannya |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | Kirim `/newbot` ke [@BotFather](https://t.me/BotFather) |
+| `TELEGRAM_USER_ID` | ID angka akun Telegram-mu, misalnya dari [@userinfobot](https://t.me/userinfobot) |
+| `DATABASE_URL` | Buat proyek Postgres di [Neon](https://neon.com), klik **Connect**, salin alamat `postgresql://` |
+| `GEMINI_API_KEY` | Buat kunci di [Google AI Studio](https://aistudio.google.com), tanpa mengaktifkan billing |
+
+### 2. Siapkan di laptop (Windows, PowerShell)
+
+Butuh Python 3.13. Jalankan di folder proyek:
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env   # hanya sekali, lalu isi file .env
-.\.venv\Scripts\python.exe -m dompetku
+Copy-Item .env.example .env
 ```
 
-## Menjalankan tes
+Buka `.env`, lalu isi keempat nilai tadi.
+
+### 3. Pasang di Vercel
+
+1. Simpan salinan proyek ini di akun GitHub-mu, sebaiknya sebagai repository privat.
+2. Di [Vercel](https://vercel.com), pilih paket **Hobby**, lalu **Import** repository itu.
+3. Isi keempat nilai di **Environment Variables**, lalu klik **Deploy**.
+4. Salin alamat di bagian **Domains**, lalu sambungkan Telegram dari laptop:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m dompetku --pasang https://alamat-proyekmu.vercel.app
+   ```
+
+Kirim `/start` ke botmu. Kalau dibalas, pemasangan selesai. Halaman web bertuliskan
+"Tidak ditemukan" itu normal, karena server hanya menerima pesan dari Telegram.
+
+Setelah mengganti nilai di Vercel, lakukan **Redeploy**. Kalau yang diganti token bot,
+perbarui juga `.env` dan ulangi perintah `--pasang`.
+
+## Keamanan dan privasi
+
+- Simpan token dan kunci hanya di `.env` dan Vercel. Jangan masukkan ke GitHub, chat,
+  atau screenshot. Kalau token bot bocor, ganti lewat `/revoke` di @BotFather.
+- Voice Note dan teks transaksi dikirim ke Google Gemini untuk dibaca. Pada paket gratis,
+  Google dapat memakainya untuk mengembangkan produknya.
+- Transaksi tersimpan di database Neon milikmu. Rekaman suara tidak disimpan oleh bot.
+- Jangan menyebut PIN, kata sandi, atau nomor rekening ke bot.
+
+## Untuk pengembang
+
+| Bagian | Isi |
+|---|---|
+| `app.py`, `dompetku/web.py` | Menerima pesan di Vercel |
+| `dompetku/bot.py` | Perintah, tombol, dan penjaga akses |
+| `dompetku/extractor.py` | Membaca suara dan memisahkan transaksi (Gemini) |
+| `dompetku/database.py` | Penyimpanan dan saldo (PostgreSQL) |
+| `dompetku/deploy.py` | Menyambungkan Telegram ke server |
+
+Menjalankan tes:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest
 ```
 
-Tes database dilewati kecuali `TEST_DATABASE_URL` diisi dengan alamat PostgreSQL lokal.
-Tes itu menghapus isi tabel, jadi jangan pakai database asli.
+Tes database dilewati kecuali `TEST_DATABASE_URL` berisi alamat PostgreSQL **lokal**. Tes
+itu menghapus isi tabel, jadi jangan pernah memakai database asli.
 
-## Perintah bot
-
-Voice Note (maksimal 3 menit) atau kalimat biasa seperti "beli kopi 25 ribu, bensin 50 ribu" dipisahkan oleh AI (Gemini).
-Transaksi baru disimpan setelah tombol **Simpan** ditekan. Tombol **Ubah** menerima
-koreksi dengan kalimat biasa, dan **Batal** membuang daftarnya.
-
-| Perintah | Fungsi |
-|---|---|
-| `/saldoawal 500rb` | Mengatur saldo awal |
-| `/masuk 1jt gaji` | Mencatat pemasukan |
-| `/keluar 25rb kopi` | Mencatat pengeluaran |
-| `/saldo` | Melihat sisa saldo |
-
-## Menjalankan di Vercel
-
-1. Impor repository ini di Vercel dan isi empat nilai dari `.env.example` sebagai
-   Environment Variables.
-2. Setelah selesai, aktifkan dari laptop:
-   `python -m dompetku --pasang https://nama-proyek.vercel.app`
-
-Telegram lalu mengirim setiap pesan ke Vercel, jadi laptop boleh mati. Selama itu,
-program di laptop menolak berjalan agar tidak bentrok. Untuk mengambil alih, jalankan
-`python -m dompetku --lokal`, dan ulangi langkah 2 untuk mengembalikannya.
-
-## Keamanan
-
-Token dan data keuangan tidak boleh masuk ke GitHub. Simpan token hanya di `.env`.
+Untuk mencoba di laptop, jalankan `python -m dompetku`. Selama bot aktif di server,
+perintah ini menolak berjalan. Opsi `--lokal` mengambil alih dan memutus sambungan ke
+server; kembalikan dengan `--pasang`.
