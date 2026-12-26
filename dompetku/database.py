@@ -7,6 +7,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from dompetku.extractor import Draft
+from dompetku.report import Transaction
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS opening_balance (
@@ -76,6 +77,16 @@ class Database:
     def balance(self) -> int:
         with self._connect() as conn:
             return conn.execute(BALANCE).fetchone()[0]
+
+    def all_transactions(self) -> tuple[int, list[Transaction]]:
+        """Mengembalikan (saldo awal, seluruh transaksi dari yang paling lama)."""
+        with self._connect() as conn:
+            opening = conn.execute("SELECT amount FROM opening_balance").fetchone()
+            rows = conn.execute(
+                "SELECT created_at, kind, amount, description FROM transactions "
+                "ORDER BY created_at, id"
+            ).fetchall()
+        return opening[0] if opening else 0, [Transaction(*row) for row in rows]
 
     def set_opening_balance(self, amount: int) -> int:
         with self._connect() as conn:

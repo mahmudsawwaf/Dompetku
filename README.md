@@ -52,6 +52,7 @@ tombol Simpan baru muncul setelah kamu melengkapinya lewat **Ubah**.
 |---|---|
 | `/start` | Menampilkan petunjuk |
 | `/saldo` | Melihat sisa saldo |
+| `/excel` | Mengunduh semua transaksi sebagai file Excel |
 | `/saldoawal 500rb` | Mengatur saldo awal |
 | `/masuk 1jt gaji` | Mencatat pemasukan, langsung tersimpan |
 | `/keluar 25rb kopi` | Mencatat pengeluaran, langsung tersimpan |
@@ -71,7 +72,8 @@ Nominal bisa ditulis `25000`, `25.000`, `25rb`, `25 ribu`, atau `1,5jt`.
 
 - Transaksi yang sudah disimpan belum bisa dihapus atau diubah lewat bot.
 - Hanya ada satu saldo total, belum dipisah per dompet atau rekening.
-- Belum ada dashboard dan sambungan ke Excel Online.
+- File dari `/excel` adalah salinan saat itu. Minta lagi untuk mendapat yang terbaru.
+- Belum ada dashboard dan sinkronisasi otomatis ke Excel Online.
 
 ## Memasang bot sendiri
 
@@ -132,6 +134,7 @@ perbarui juga `.env` dan ulangi perintah `--pasang`.
 | `dompetku/bot.py` | Perintah, tombol, dan penjaga akses |
 | `dompetku/extractor.py` | Membaca suara dan memisahkan transaksi (Gemini) |
 | `dompetku/database.py` | Penyimpanan dan saldo (PostgreSQL) |
+| `dompetku/report.py` | Membuat file Excel |
 | `dompetku/deploy.py` | Menyambungkan Telegram ke server |
 
 Menjalankan tes:

@@ -1,6 +1,7 @@
 import json
 import logging
 import unittest
+from datetime import datetime
 
 from telegram import Update
 from telegram.request import BaseRequest
@@ -13,6 +14,7 @@ from dompetku.bot import (
     ERROR_TEXT,
     INACTIVE_TEXT,
     NOT_HEARD_TEXT,
+    NO_TRANSACTIONS_TEXT,
     NOTHING_FOUND_TEXT,
     START_TEXT,
     UNSUPPORTED_TEXT,
@@ -22,6 +24,7 @@ from dompetku.bot import (
 from dompetku.config import Config
 from dompetku.extractor import Draft, ExtractionError
 from dompetku.logs import RedactingFormatter
+from dompetku.report import WIB, Transaction
 
 OWNER_ID = 12345
 
@@ -62,6 +65,10 @@ class FakeDatabase:
             amount if kind == "masuk" else -amount
             for kind, amount, _ in self.rows.values()
         )
+
+    def all_transactions(self):
+        now = datetime.now(WIB)
+        return self.opening, [Transaction(now, *row) for row in self.rows.values()]
 
     def set_opening_balance(self, amount):
         self.opening = amount
@@ -110,7 +117,7 @@ class FakeRequest(BaseRequest):
 
     def __init__(self):
         self.sent, self.markups, self.edits = [], [], []
-        self.fail_buttons = False
+        self.fail_buttons, self.document = False, None
 
     @property
     def read_timeout(self):
@@ -146,6 +153,9 @@ class FakeRequest(BaseRequest):
             result = {"file_id": "f", "file_unique_id": "u", "file_path": "voice/a.oga"}
         elif "/file/bot" in url:
             return 200, b"suara"
+        elif url.endswith("/sendDocument"):
+            self.document = request_data.multipart_data["document"]
+            result = self.message(3)
         elif url.endswith("/sendChatAction"):
             result = True
         else:
@@ -244,6 +254,14 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.press(first["Batal"]), [INACTIVE_TEXT])
         await self.press(self.buttons()["Simpan"])
         self.assertEqual(list(self.db.rows.values()), [("keluar", 30_000, "Kopi")])
+
+    async def test_excel_dikirim_sebagai_file(self):
+        self.assertEqual(await self.send("/excel"), [NO_TRANSACTIONS_TEXT])
+        await self.send("/keluar 25rb kopi")
+        await self.send("/excel", message_id=2)
+        name, content = self.request.document[:2]
+        self.assertRegex(name, r"^DompetKu-\d{4}-\d\d-\d\d\.xlsx$")
+        self.assertTrue(content.startswith(b"PK"))
 
     async def test_voice_note_lalu_simpan(self):
         self.ai.transcript = "beli kopi dua puluh lima ribu"

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from datetime import datetime
 
 from telegram import (
     CallbackQuery,
@@ -28,6 +29,7 @@ from dompetku.config import Config
 from dompetku.database import Database
 from dompetku.extractor import Draft, ExtractionError, Extractor
 from dompetku.money import AmountError, format_rupiah, parse_amount
+from dompetku.report import WIB, build_report
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,8 @@ START_TEXT = (
     "/saldoawal 500rb - atur saldo awal\n"
     "/masuk 1jt gaji - catat pemasukan\n"
     "/keluar 25rb kopi - catat pengeluaran\n"
-    "/saldo - lihat sisa saldo"
+    "/saldo - lihat sisa saldo\n"
+    "/excel - unduh semua transaksi"
 )
 UNSUPPORTED_TEXT = "Saya belum bisa memproses pesan ini. Kirim /start untuk petunjuk."
 ERROR_TEXT = (
@@ -52,6 +55,7 @@ NOTHING_FOUND_TEXT = (
 )
 NOT_HEARD_TEXT = "Saya tidak mendengar ucapan yang jelas. Coba rekam ulang."
 VOICE_TOO_LONG_TEXT = "Voice Note maksimal 3 menit. Coba bagi menjadi beberapa rekaman."
+NO_TRANSACTIONS_TEXT = "Belum ada transaksi yang tersimpan."
 MAX_VOICE_SECONDS = 180
 MAX_HEARD = 500
 AI_BUSY_TEXT = "AI sedang sibuk. Coba lagi sebentar, atau pakai /masuk dan /keluar."
@@ -150,6 +154,20 @@ def build_application(
     async def show_balance(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         balance = await asyncio.to_thread(database.balance)
         await update.effective_message.reply_text(f"Saldo: {format_rupiah(balance)}")
+
+    async def send_excel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = update.effective_message
+        opening, transactions = await asyncio.to_thread(database.all_transactions)
+        if not transactions:
+            await message.reply_text(NO_TRANSACTIONS_TEXT)
+            return
+        await message.reply_chat_action(ChatAction.UPLOAD_DOCUMENT)
+        report = await asyncio.to_thread(build_report, opening, transactions)
+        await message.reply_document(
+            report,
+            filename=f"DompetKu-{datetime.now(WIB):%Y-%m-%d}.xlsx",
+            caption=f"{len(transactions)} transaksi sampai saat ini.",
+        )
 
     async def set_opening(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
@@ -306,6 +324,7 @@ def build_application(
     commands = {
         "start": start,
         "saldo": show_balance,
+        "excel": send_excel,
         "saldoawal": set_opening,
         "masuk": recorder("masuk", "Pemasukan", "/masuk 1jt gaji"),
         "keluar": recorder("keluar", "Pengeluaran", "/keluar 25rb kopi"),

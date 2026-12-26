@@ -43,6 +43,16 @@ class DatabaseTest(unittest.TestCase):
         restarted.setup()
         self.assertEqual(restarted.balance(), 975_000)
 
+    def test_isi_excel_cocok_dengan_saldo(self):
+        self.assertEqual(self.db.all_transactions(), (0, []))
+        self.db.set_opening_balance(10_000)
+        self.db.save_pending(self.db.create_pending("a", DRAFTS))
+        self.db.add_transaction("keluar", 1_000, "parkir", "b")
+        opening, items = self.db.all_transactions()
+        self.assertEqual([i.description for i in items], ["kopi", "transfer", "parkir"])
+        total = sum(i.amount if i.kind == "masuk" else -i.amount for i in items)
+        self.assertEqual(opening + total, self.db.balance())
+
     def test_catatan_ganda_dicegah(self):
         self.db.add_transaction("keluar", 25_000, "kopi", "a")
         self.assertEqual(
