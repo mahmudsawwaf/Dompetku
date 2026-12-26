@@ -53,6 +53,17 @@ class DatabaseTest(unittest.TestCase):
         total = sum(i.amount if i.kind == "masuk" else -i.amount for i in items)
         self.assertEqual(opening + total, self.db.balance())
 
+    def test_hapus_satu_transaksi(self):
+        self.db.save_pending(self.db.create_pending("a", DRAFTS))
+        (new_id, new), (old_id, old) = self.db.recent_transactions(10)
+        self.assertEqual((new.description, old.description), ("transfer", "kopi"))
+        self.assertEqual(len(self.db.recent_transactions(1)), 1)
+        self.assertEqual(self.db.get_transaction(old_id), old)
+        self.assertEqual(self.db.delete_transaction(old_id), (old, 100_000))
+        self.assertIsNone(self.db.delete_transaction(old_id))
+        self.assertIsNone(self.db.get_transaction(old_id))
+        self.assertEqual(self.db.recent_transactions(10), [(new_id, new)])
+
     def test_catatan_ganda_dicegah(self):
         self.db.add_transaction("keluar", 25_000, "kopi", "a")
         self.assertEqual(

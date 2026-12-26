@@ -53,6 +53,7 @@ tombol Simpan baru muncul setelah kamu melengkapinya lewat **Ubah**.
 | `/start` | Menampilkan petunjuk |
 | `/saldo` | Melihat sisa saldo |
 | `/excel` | Mengunduh semua transaksi sebagai file Excel |
+| `/hapus` | Memilih dan menghapus salah satu dari 10 transaksi terakhir |
 | `/saldoawal 500rb` | Mengatur saldo awal |
 | `/masuk 1jt gaji` | Mencatat pemasukan, langsung tersimpan |
 | `/keluar 25rb kopi` | Mencatat pengeluaran, langsung tersimpan |
@@ -66,11 +67,13 @@ Nominal bisa ditulis `25000`, `25.000`, `25rb`, `25 ribu`, atau `1,5jt`.
 | "AI sedang sibuk" | Tidak ada yang tersimpan. Kirim ulang sebentar lagi, atau pakai `/masuk` dan `/keluar` |
 | "Maaf, ada gangguan" | Cek `/saldo` dulu sebelum mencatat ulang |
 | "Daftar ini sudah tidak aktif" | Daftarnya sudah disimpan, dibatalkan, atau dikoreksi. Cek `/saldo` |
+| Terlanjur menyimpan yang salah | Kirim `/hapus`, pilih transaksinya, lalu tekan **Ya, hapus** |
 | Bot salah dengar | Tekan **Ubah**, atau **Batal** lalu rekam ulang |
 
 ### Batasan saat ini
 
-- Transaksi yang sudah disimpan belum bisa dihapus atau diubah lewat bot.
+- Transaksi yang sudah disimpan tidak bisa diubah. Hapus dengan `/hapus`, lalu catat ulang.
+- Transaksi yang sudah dihapus tidak bisa dikembalikan.
 - Hanya ada satu saldo total, belum dipisah per dompet atau rekening.
 - File dari `/excel` adalah salinan saat itu. Minta lagi untuk mendapat yang terbaru.
 - Belum ada dashboard dan sinkronisasi otomatis ke Excel Online.

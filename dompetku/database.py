@@ -88,6 +88,37 @@ class Database:
             ).fetchall()
         return opening[0] if opening else 0, [Transaction(*row) for row in rows]
 
+    def recent_transactions(self, limit: int) -> list[tuple[int, Transaction]]:
+        """Mengembalikan (id, transaksi) dari yang paling baru."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, created_at, kind, amount, description FROM transactions "
+                "ORDER BY created_at DESC, id DESC LIMIT %s",
+                (limit,),
+            ).fetchall()
+        return [(row[0], Transaction(*row[1:])) for row in rows]
+
+    def get_transaction(self, transaction_id: int) -> Transaction | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT created_at, kind, amount, description FROM transactions "
+                "WHERE id = %s",
+                (transaction_id,),
+            ).fetchone()
+        return Transaction(*row) if row else None
+
+    def delete_transaction(self, transaction_id: int) -> tuple[Transaction, int] | None:
+        """Mengembalikan (yang dihapus, saldo), atau None jika sudah tidak ada."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "DELETE FROM transactions WHERE id = %s "
+                "RETURNING created_at, kind, amount, description",
+                (transaction_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return Transaction(*row), conn.execute(BALANCE).fetchone()[0]
+
     def set_opening_balance(self, amount: int) -> int:
         with self._connect() as conn:
             conn.execute(

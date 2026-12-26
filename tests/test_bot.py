@@ -8,11 +8,13 @@ from telegram.request import BaseRequest
 
 from dompetku.bot import (
     AI_BUSY_TEXT,
+    ALREADY_DELETED_TEXT,
     CANCELLED_TEXT,
     CONFIRM_TEXT,
     EDIT_TEXT,
     ERROR_TEXT,
     INACTIVE_TEXT,
+    NOT_DELETED_TEXT,
     NOT_HEARD_TEXT,
     NO_TRANSACTIONS_TEXT,
     NOTHING_FOUND_TEXT,
@@ -69,6 +71,22 @@ class FakeDatabase:
     def all_transactions(self):
         now = datetime.now(WIB)
         return self.opening, [Transaction(now, *row) for row in self.rows.values()]
+
+    def recent_transactions(self, limit):
+        items = [(int(key.split(":")[1]), key) for key in self.rows]
+        now = datetime.now(WIB)
+        found = [(id_, Transaction(now, *self.rows[key])) for id_, key in items]
+        return found[::-1][:limit]
+
+    def get_transaction(self, transaction_id):
+        return dict(self.recent_transactions(99)).get(transaction_id)
+
+    def delete_transaction(self, transaction_id):
+        item = self.get_transaction(transaction_id)
+        if item is None:
+            return None
+        del self.rows[f"1:{transaction_id}"]
+        return item, self.balance()
 
     def set_opening_balance(self, amount):
         self.opening = amount
@@ -145,6 +163,7 @@ class FakeRequest(BaseRequest):
             result = True
         elif url.endswith("/editMessageText") and not self.fail_buttons:
             self.edits.append(request_data.parameters["text"])
+            self.markups.append(request_data.parameters.get("reply_markup"))
             result = self.message(1)
         elif self.fail_buttons and url.endswith(("Query", "Text")):
             error = {"ok": False, "error_code": 400, "description": "too old"}
@@ -250,10 +269,46 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
         await self.send("30 ribu", message_id=9, reply=102)
         self.assertEqual(self.ai.revised, (old, "30 ribu"))
         self.assertIn(CONFIRM_TEXT, self.request.sent[-1])
+        save = self.buttons()["Simpan"]
         # Tombol di daftar lama tidak boleh menyimpan daftar baru.
         self.assertEqual(await self.press(first["Batal"]), [INACTIVE_TEXT])
-        await self.press(self.buttons()["Simpan"])
+        await self.press(save)
         self.assertEqual(list(self.db.rows.values()), [("keluar", 30_000, "Kopi")])
+
+    def all_buttons(self):
+        rows = self.request.markups[-1]["inline_keyboard"]
+        return {b["text"]: b["callback_data"] for row in rows for b in row}
+
+    async def test_hapus_perlu_dikonfirmasi(self):
+        self.assertEqual(await self.send("/hapus"), [NO_TRANSACTIONS_TEXT])
+        await self.send("/masuk 90rb gaji", message_id=2)
+        await self.send("/keluar 25rb kopi", message_id=3)
+        await self.send("/hapus", message_id=4)
+        choices = self.all_buttons()
+        self.assertEqual(len(choices), 3)
+        (kopi,) = [data for text, data in choices.items() if "kopi" in text]
+
+        edits = await self.press(kopi)
+        self.assertIn("Hapus transaksi ini?", edits[-1])
+        self.assertEqual(len(self.db.rows), 2)
+
+        confirm = self.all_buttons()["Ya, hapus"]
+        self.assertIn("Sisa saldo: Rp90.000", (await self.press(confirm))[-1])
+        self.assertEqual(list(self.db.rows), ["1:2"])
+        self.assertEqual((await self.press(confirm))[-1], ALREADY_DELETED_TEXT)
+        self.assertEqual((await self.press(kopi))[-1], ALREADY_DELETED_TEXT)
+
+        await self.press(self.all_buttons()["Hapus yang lain"])
+        self.assertEqual(len(self.all_buttons()), 2)
+        edits = await self.press(self.all_buttons()["Tidak jadi"])
+        self.assertEqual(edits[-1], NOT_DELETED_TEXT)
+        self.assertEqual(list(self.db.rows), ["1:2"])
+
+    async def test_orang_lain_tidak_bisa_menghapus(self):
+        await self.send("/keluar 25rb kopi", message_id=3)
+        with self.assertLogs("dompetku.bot", "WARNING"):
+            await self.press("hapus:3", user_id=999)
+        self.assertEqual(len(self.db.rows), 1)
 
     async def test_excel_dikirim_sebagai_file(self):
         self.assertEqual(await self.send("/excel"), [NO_TRANSACTIONS_TEXT])

@@ -29,7 +29,7 @@ from dompetku.config import Config
 from dompetku.database import Database
 from dompetku.extractor import Draft, ExtractionError, Extractor
 from dompetku.money import AmountError, format_rupiah, parse_amount
-from dompetku.report import WIB, build_report
+from dompetku.report import WIB, Transaction, build_report
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,8 @@ START_TEXT = (
     "/masuk 1jt gaji - catat pemasukan\n"
     "/keluar 25rb kopi - catat pengeluaran\n"
     "/saldo - lihat sisa saldo\n"
-    "/excel - unduh semua transaksi"
+    "/excel - unduh semua transaksi\n"
+    "/hapus - hapus transaksi yang salah"
 )
 UNSUPPORTED_TEXT = "Saya belum bisa memproses pesan ini. Kirim /start untuk petunjuk."
 ERROR_TEXT = (
@@ -56,6 +57,10 @@ NOTHING_FOUND_TEXT = (
 NOT_HEARD_TEXT = "Saya tidak mendengar ucapan yang jelas. Coba rekam ulang."
 VOICE_TOO_LONG_TEXT = "Voice Note maksimal 3 menit. Coba bagi menjadi beberapa rekaman."
 NO_TRANSACTIONS_TEXT = "Belum ada transaksi yang tersimpan."
+CHOOSE_DELETE_TEXT = "Pilih transaksi yang ingin dihapus:"
+NOT_DELETED_TEXT = "Tidak jadi. Tidak ada yang dihapus."
+ALREADY_DELETED_TEXT = "Transaksi itu sudah tidak ada."
+DELETE_LIST_SIZE = 10
 MAX_VOICE_SECONDS = 180
 MAX_HEARD = 500
 AI_BUSY_TEXT = "AI sedang sibuk. Coba lagi sebentar, atau pakai /masuk dan /keluar."
@@ -117,15 +122,41 @@ def draft_keyboard(pending_id: str, drafts: list[Draft]) -> InlineKeyboardMarkup
     )
 
 
-async def _finish(
-    query: CallbackQuery, context: ContextTypes.DEFAULT_TYPE, text: str
-) -> None:
-    """Mengganti pesan bertombol dengan hasil akhirnya."""
+def format_transaction(item: Transaction) -> str:
+    label = "Masuk" if item.kind == "masuk" else "Keluar"
+    date = item.created_at.astimezone(WIB)
+    return f"{date:%d/%m} {label} {format_rupiah(item.amount)} - {item.description}"
+
+
+def delete_keyboard(items: list[tuple[int, Transaction]]) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(format_transaction(item), callback_data=f"pilih:{id_}")]
+        for id_, item in items
+    ]
+    rows.append([InlineKeyboardButton("Tidak jadi", callback_data="tidakjadi:0")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _acknowledge(query: CallbackQuery) -> None:
     try:
-        await query.edit_message_text(text)
+        await query.answer()
+    except TelegramError:
+        # Bisa kedaluwarsa jika server baru bangun. Tombol tetap diproses.
+        logger.warning("Tanda terima tombol gagal dikirim")
+
+
+async def _finish(
+    query: CallbackQuery,
+    context: ContextTypes.DEFAULT_TYPE,
+    text: str,
+    keyboard: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Mengganti pesan bertombol dengan hasil atau langkah berikutnya."""
+    try:
+        await query.edit_message_text(text, reply_markup=keyboard)
     except (TelegramError, TypeError):
         # Pesan terlalu lama atau sudah dihapus: kirim sebagai pesan baru.
-        await context.bot.send_message(query.from_user.id, text)
+        await context.bot.send_message(query.from_user.id, text, reply_markup=keyboard)
 
 
 def _command_text(update: Update) -> str:
@@ -168,6 +199,74 @@ def build_application(
             filename=f"DompetKu-{datetime.now(WIB):%Y-%m-%d}.xlsx",
             caption=f"{len(transactions)} transaksi sampai saat ini.",
         )
+
+    async def choose_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        items = await asyncio.to_thread(database.recent_transactions, DELETE_LIST_SIZE)
+        if not items:
+            await update.effective_message.reply_text(NO_TRANSACTIONS_TEXT)
+            return
+        await update.effective_message.reply_text(
+            CHOOSE_DELETE_TEXT, reply_markup=delete_keyboard(items)
+        )
+
+    async def on_delete_button(
+        update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        query = update.callback_query
+        await _acknowledge(query)
+        action, value = query.data.split(":")
+        transaction_id = int(value)
+        more = InlineKeyboardButton("Hapus yang lain", callback_data="daftar:0")
+
+        if action == "tidakjadi":
+            await _finish(query, context, NOT_DELETED_TEXT)
+        elif action == "daftar":
+            items = await asyncio.to_thread(
+                database.recent_transactions, DELETE_LIST_SIZE
+            )
+            if items:
+                await _finish(
+                    query, context, CHOOSE_DELETE_TEXT, delete_keyboard(items)
+                )
+            else:
+                await _finish(query, context, NO_TRANSACTIONS_TEXT)
+        elif action == "pilih":
+            item = await asyncio.to_thread(database.get_transaction, transaction_id)
+            if item is None:
+                await _finish(
+                    query,
+                    context,
+                    ALREADY_DELETED_TEXT,
+                    InlineKeyboardMarkup.from_button(more),
+                )
+                return
+            keyboard = InlineKeyboardMarkup.from_row(
+                [
+                    InlineKeyboardButton(
+                        "Ya, hapus", callback_data=f"hapus:{transaction_id}"
+                    ),
+                    InlineKeyboardButton("Kembali", callback_data="daftar:0"),
+                ]
+            )
+            await _finish(
+                query,
+                context,
+                f"Hapus transaksi ini?\n{format_transaction(item)}\n\n"
+                "Setelah dihapus tidak bisa dikembalikan.",
+                keyboard,
+            )
+        else:
+            result = await asyncio.to_thread(
+                database.delete_transaction, transaction_id
+            )
+            text = ALREADY_DELETED_TEXT
+            if result is not None:
+                item, balance = result
+                text = (
+                    f"Terhapus: {format_transaction(item)}\n"
+                    f"Sisa saldo: {format_rupiah(balance)}"
+                )
+            await _finish(query, context, text, InlineKeyboardMarkup.from_button(more))
 
     async def set_opening(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
@@ -251,11 +350,7 @@ def build_application(
 
     async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         query = update.callback_query
-        try:
-            await query.answer()
-        except TelegramError:
-            # Bisa kedaluwarsa jika server baru bangun. Tombol tetap diproses.
-            logger.warning("Tanda terima tombol gagal dikirim")
+        await _acknowledge(query)
         action, pending_id = query.data.split(":")
 
         if action == "simpan":
@@ -325,6 +420,7 @@ def build_application(
         "start": start,
         "saldo": show_balance,
         "excel": send_excel,
+        "hapus": choose_delete,
         "saldoawal": set_opening,
         "masuk": recorder("masuk", "Pemasukan", "/masuk 1jt gaji"),
         "keluar": recorder("keluar", "Pengeluaran", "/keluar 25rb kopi"),
@@ -333,6 +429,11 @@ def build_application(
         app.add_handler(CommandHandler(name, callback, filters.UpdateType.MESSAGE))
     app.add_handler(
         CallbackQueryHandler(on_button, r"^(simpan|ubah|batal):[0-9a-f]{16}$")
+    )
+    app.add_handler(
+        CallbackQueryHandler(
+            on_delete_button, r"^(pilih|hapus|daftar|tidakjadi):[0-9]{1,18}$"
+        )
     )
     readable = (filters.TEXT & ~filters.COMMAND) | filters.VOICE
     app.add_handler(
