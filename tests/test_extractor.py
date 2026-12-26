@@ -3,7 +3,13 @@ import unittest
 
 import httpx
 
-from dompetku.extractor import MODELS, Draft, ExtractionError, Extractor
+from dompetku.extractor import (
+    MODELS,
+    Draft,
+    ExtractionError,
+    Extractor,
+    Understood,
+)
 
 
 def reply(items, finish="STOP"):
@@ -11,6 +17,12 @@ def reply(items, finish="STOP"):
     return httpx.Response(
         200,
         json={"candidates": [{"finishReason": finish, "content": {"parts": [part]}}]},
+    )
+
+
+def answer(items, action="tidak ada", text="", amount=None):
+    return reply(
+        {"items": items, "action": action, "search_text": text, "search_amount": amount}
     )
 
 
@@ -26,11 +38,11 @@ class ExtractorTest(unittest.IsolatedAsyncioTestCase):
             return response
 
         extractor = Extractor("kunci-palsu", httpx.MockTransport(handler))
-        return await extractor.from_text("beli kopi 25 ribu, dapat sejuta")
+        return await extractor.understand("beli kopi 25 ribu, dapat sejuta")
 
     async def test_banyak_transaksi(self):
-        drafts = await self.extract(
-            reply(
+        result = await self.extract(
+            answer(
                 [
                     {"kind": "keluar", "amount": 25000, "description": "Kopi"},
                     {"kind": "masuk", "amount": 1000000, "description": "Transfer"},
@@ -38,8 +50,10 @@ class ExtractorTest(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.assertEqual(
-            drafts, [Draft("keluar", 25000, "Kopi"), Draft("masuk", 1000000, "Transfer")]
+            result.drafts,
+            [Draft("keluar", 25000, "Kopi"), Draft("masuk", 1000000, "Transfer")],
         )
+        self.assertEqual(result.action, "tidak ada")
         self.assertNotIn("kunci-palsu", str(self.requests[0].url))
 
     async def test_koreksi_mengirim_daftar_lama(self):
@@ -68,8 +82,9 @@ class ExtractorTest(unittest.IsolatedAsyncioTestCase):
         for amount in (None, 0, -5000, 25000.5, "25000", True, 10**15):
             item = {"kind": "keluar", "amount": amount, "description": "Kopi"}
             with self.subTest(amount=amount):
+                result = await self.extract(answer([item], "hapus", " kopi ", amount))
                 self.assertEqual(
-                    await self.extract(reply([item])), [Draft("keluar", None, "Kopi")]
+                    result, Understood([Draft("keluar", None, "Kopi")], "hapus", "kopi")
                 )
 
     async def test_pindah_ke_model_cadangan(self):
@@ -78,12 +93,15 @@ class ExtractorTest(unittest.IsolatedAsyncioTestCase):
             httpx.Response(429),
             httpx.ReadTimeout("lambat"),
             reply([], finish="MAX_TOKENS"),
-            reply([{"kind": "curi", "amount": 1000, "description": "x"}]),
+            answer([{"kind": "curi", "amount": 1000, "description": "x"}]),
+            answer([], action="transfer uang"),
+            reply([]),
             reply({"bukan": "daftar"}),
             httpx.Response(200, json={}),
         ):
             with self.assertLogs("dompetku.extractor", "WARNING"):
-                self.assertEqual(await self.extract(failure, reply([])), [])
+                result = await self.extract(failure, answer([]))
+            self.assertEqual(result, Understood([]))
             self.assertEqual(len(self.requests), 2)
 
     async def test_semua_model_gagal(self):

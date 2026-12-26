@@ -24,7 +24,7 @@ from dompetku.bot import (
     build_application,
 )
 from dompetku.config import Config
-from dompetku.extractor import Draft, ExtractionError
+from dompetku.extractor import Draft, ExtractionError, Understood
 from dompetku.logs import RedactingFormatter
 from dompetku.report import WIB, Transaction
 
@@ -37,12 +37,13 @@ class FakeExtractor:
     def __init__(self):
         self.result, self.calls = [], 0
         self.transcript, self.audio = "", None
+        self.request = ()
 
-    async def from_text(self, text):
+    async def understand(self, text):
         self.calls += 1
         if isinstance(self.result, Exception):
             raise self.result
-        return self.result
+        return Understood(self.result, *self.request)
 
     async def transcribe(self, audio, mime_type):
         self.audio = (audio, mime_type)
@@ -50,7 +51,7 @@ class FakeExtractor:
 
     async def revise(self, drafts, correction):
         self.revised = (drafts, correction)
-        return await self.from_text(correction)
+        return self.result
 
 
 class FakeDatabase:
@@ -72,11 +73,15 @@ class FakeDatabase:
         now = datetime.now(WIB)
         return self.opening, [Transaction(now, *row) for row in self.rows.values()]
 
-    def recent_transactions(self, limit):
+    def recent_transactions(self, limit, text="", amount=None):
         items = [(int(key.split(":")[1]), key) for key in self.rows]
         now = datetime.now(WIB)
         found = [(id_, Transaction(now, *self.rows[key])) for id_, key in items]
-        return found[::-1][:limit]
+        return [
+            (id_, item)
+            for id_, item in found[::-1]
+            if text in item.description and amount in (None, item.amount)
+        ][:limit]
 
     def get_transaction(self, transaction_id):
         return dict(self.recent_transactions(99)).get(transaction_id)
@@ -303,6 +308,36 @@ class BotTest(unittest.IsolatedAsyncioTestCase):
         edits = await self.press(self.all_buttons()["Tidak jadi"])
         self.assertEqual(edits[-1], NOT_DELETED_TEXT)
         self.assertEqual(list(self.db.rows), ["1:2"])
+
+    async def test_permintaan_lewat_voice_note(self):
+        await self.send("/masuk 90rb gaji", message_id=2)
+        await self.send("/keluar 25rb kopi", message_id=3)
+
+        self.ai.transcript, self.ai.request = "saldoku berapa", ("saldo",)
+        sent = await self.send("", message_id=4, voice=2)
+        self.assertEqual(sent[-1], 'Saya dengar: "saldoku berapa"\n\nSaldo: Rp65.000')
+
+        self.ai.request = ("excel",)
+        await self.send("", message_id=5, voice=2)
+        self.assertTrue(self.request.document[1].startswith(b"PK"))
+
+        self.ai.request = ("hapus", "kopi")
+        await self.send("", message_id=6, voice=2)
+        self.assertEqual(len(self.all_buttons()), 2)
+        self.assertEqual(len(self.db.rows), 2)
+
+        self.ai.request = ("hapus", "sepatu", 1000)
+        sent = await self.send("", message_id=7, voice=2)
+        self.assertIn("Tidak ada yang cocok", sent[-1])
+        self.assertEqual(len(self.all_buttons()), 3)
+        self.assertEqual(len(self.db.rows), 2)
+
+    async def test_transaksi_didahulukan_dari_permintaan_lain(self):
+        self.ai.result, self.ai.request = [Draft("keluar", 20_000, "Kopi")], ("excel",)
+        (text,) = await self.send("beli kopi 20 ribu terus kirim excel")
+        self.assertIn(CONFIRM_TEXT, text)
+        self.assertIn("minta lagi setelah ini disimpan", text)
+        self.assertIsNone(self.request.document)
 
     async def test_orang_lain_tidak_bisa_menghapus(self):
         await self.send("/keluar 25rb kopi", message_id=3)

@@ -27,7 +27,7 @@ from telegram.request import BaseRequest
 
 from dompetku.config import Config
 from dompetku.database import Database
-from dompetku.extractor import Draft, ExtractionError, Extractor
+from dompetku.extractor import Draft, ExtractionError, Extractor, Understood
 from dompetku.money import AmountError, format_rupiah, parse_amount
 from dompetku.report import WIB, Transaction, build_report
 
@@ -37,6 +37,8 @@ START_TEXT = (
     "Halo! Saya DompetKu, asisten keuangan pribadimu.\n\n"
     "Kirim Voice Note atau tulis transaksimu dengan kalimat biasa, misalnya:\n"
     "beli kopi 25 ribu, bensin 50 ribu, dapat transfer 1 juta\n\n"
+    "Bisa juga minta: \"saldoku berapa?\", \"kirim Excel\", "
+    "atau \"hapus yang kopi tadi\".\n\n"
     "Atau pakai perintah:\n"
     "/saldoawal 500rb - atur saldo awal\n"
     "/masuk 1jt gaji - catat pemasukan\n"
@@ -52,8 +54,15 @@ ERROR_TEXT = (
 )
 NOTHING_FOUND_TEXT = (
     "Saya tidak menemukan transaksi di pesan itu.\n"
-    "Contoh: beli kopi 25 ribu, bensin 50 ribu"
+    "Contoh: beli kopi 25 ribu, bensin 50 ribu\n\n"
+    "Kamu juga bisa bilang: saldoku berapa, kirim Excel, atau hapus yang kopi tadi."
 )
+# Transaksi didahulukan. Permintaan lain di pesan yang sama diingatkan saja.
+LATER_TEXT = {
+    "excel": "Untuk Excel, minta lagi setelah ini disimpan ya, supaya isinya lengkap.",
+    "saldo": "Saldonya akan tampil setelah ini disimpan.",
+    "hapus": "Untuk menghapus transaksi lama, minta lagi setelah ini ya.",
+}
 NOT_HEARD_TEXT = "Saya tidak mendengar ucapan yang jelas. Coba rekam ulang."
 VOICE_TOO_LONG_TEXT = "Voice Note maksimal 3 menit. Coba bagi menjadi beberapa rekaman."
 NO_TRANSACTIONS_TEXT = "Belum ada transaksi yang tersimpan."
@@ -182,31 +191,52 @@ def build_application(
             raise ApplicationHandlerStop
 
     # Operasi database dijalankan di thread lain agar bot tidak ikut berhenti.
-    async def show_balance(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # `heard` berisi ucapan yang terdengar jika permintaannya lewat Voice Note.
+    async def show_balance(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, heard: str = ""
+    ) -> None:
         balance = await asyncio.to_thread(database.balance)
-        await update.effective_message.reply_text(f"Saldo: {format_rupiah(balance)}")
+        await update.effective_message.reply_text(
+            f"{heard}Saldo: {format_rupiah(balance)}"
+        )
 
-    async def send_excel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def send_excel(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, heard: str = ""
+    ) -> None:
         message = update.effective_message
         opening, transactions = await asyncio.to_thread(database.all_transactions)
         if not transactions:
-            await message.reply_text(NO_TRANSACTIONS_TEXT)
+            await message.reply_text(f"{heard}{NO_TRANSACTIONS_TEXT}")
             return
         await message.reply_chat_action(ChatAction.UPLOAD_DOCUMENT)
         report = await asyncio.to_thread(build_report, opening, transactions)
         await message.reply_document(
             report,
             filename=f"DompetKu-{datetime.now(WIB):%Y-%m-%d}.xlsx",
-            caption=f"{len(transactions)} transaksi sampai saat ini.",
+            caption=f"{heard}{len(transactions)} transaksi sampai saat ini.",
         )
 
-    async def choose_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        items = await asyncio.to_thread(database.recent_transactions, DELETE_LIST_SIZE)
+    async def choose_delete(
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        heard: str = "",
+        text: str = "",
+        amount: int | None = None,
+    ) -> None:
+        title = CHOOSE_DELETE_TEXT
+        items = await asyncio.to_thread(
+            database.recent_transactions, DELETE_LIST_SIZE, text, amount
+        )
+        if not items and (text or amount is not None):
+            title = f"Tidak ada yang cocok. Ini transaksi terakhir.\n{title}"
+            items = await asyncio.to_thread(
+                database.recent_transactions, DELETE_LIST_SIZE
+            )
         if not items:
-            await update.effective_message.reply_text(NO_TRANSACTIONS_TEXT)
+            await update.effective_message.reply_text(f"{heard}{NO_TRANSACTIONS_TEXT}")
             return
         await update.effective_message.reply_text(
-            CHOOSE_DELETE_TEXT, reply_markup=delete_keyboard(items)
+            f"{heard}{title}", reply_markup=delete_keyboard(items)
         )
 
     async def on_delete_button(
@@ -321,11 +351,28 @@ def build_application(
                 shown = text if len(text) <= MAX_HEARD else f"{text[:MAX_HEARD]}..."
                 heard = f'Saya dengar: "{shown}"\n\n'
             if old_drafts is None:
-                drafts = await extractor.from_text(text)
+                understood = await extractor.understand(text)
             else:
-                drafts = await extractor.revise(old_drafts, text)
+                understood = Understood(await extractor.revise(old_drafts, text))
         except ExtractionError:
             await message.reply_text(AI_BUSY_TEXT)
+            return
+        drafts, action = understood.drafts, understood.action
+        if not drafts and action == "excel":
+            await send_excel(update, context, heard)
+            return
+        if not drafts and action == "saldo":
+            await show_balance(update, context, heard)
+            return
+        if not drafts and action == "hapus":
+            # Suara hanya memilihkan. Menghapus tetap harus lewat tombol.
+            await choose_delete(
+                update,
+                context,
+                heard,
+                understood.search_text,
+                understood.search_amount,
+            )
             return
         if not drafts:
             empty = NOTHING_FOUND_TEXT if old_id is None else EMPTY_REVISION_TEXT
@@ -339,12 +386,13 @@ def build_application(
             await message.reply_text(INACTIVE_TEXT)
             return
         clear = all(draft.amount is not None for draft in drafts)
+        later = f"\n\n{LATER_TEXT[action]}" if action in LATER_TEXT else ""
         title = f"Saya menemukan {len(drafts)} transaksi:"
         if old_id is not None:
             title = "Daftar setelah koreksi:"
         await message.reply_text(
             f"{heard}{format_drafts(title, drafts)}\n\n"
-            f"{CONFIRM_TEXT if clear else UNCLEAR_TEXT}",
+            f"{CONFIRM_TEXT if clear else UNCLEAR_TEXT}{later}",
             reply_markup=draft_keyboard(pending_id, drafts),
         )
 

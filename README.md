@@ -46,7 +46,21 @@ Belum disimpan. Sudah benar?
 Tidak ada yang tersimpan sebelum **Simpan** ditekan. Kalau nominalnya belum jelas,
 tombol Simpan baru muncul setelah kamu melengkapinya lewat **Ubah**.
 
+### 4. Minta hal lain
+
+Permintaan ini juga bisa lewat Voice Note atau tulisan:
+
+| Contoh ucapan | Yang dilakukan bot |
+|---|---|
+| "Saldoku tinggal berapa?" | Menampilkan sisa saldo |
+| "Kirim Excel-nya dong" | Mengirim file Excel berisi semua transaksi |
+| "Hapus yang kopi tadi" | Mencari transaksi yang cocok untuk dipilih |
+
+Menghapus selalu perlu menekan **Ya, hapus**, karena AI bisa salah dengar.
+
 ### Daftar perintah
+
+Perintah ini tidak memakai AI, jadi tetap berfungsi saat AI sedang sibuk.
 
 | Perintah | Fungsi |
 |---|---|

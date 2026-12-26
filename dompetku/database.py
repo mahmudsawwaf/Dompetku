@@ -88,13 +88,21 @@ class Database:
             ).fetchall()
         return opening[0] if opening else 0, [Transaction(*row) for row in rows]
 
-    def recent_transactions(self, limit: int) -> list[tuple[int, Transaction]]:
-        """Mengembalikan (id, transaksi) dari yang paling baru."""
+    def recent_transactions(
+        self, limit: int, text: str = "", amount: int | None = None
+    ) -> list[tuple[int, Transaction]]:
+        """Mengembalikan (id, transaksi) dari yang paling baru.
+
+        Jika `text` diisi, keterangannya harus memuat semua kata itu.
+        """
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, created_at, kind, amount, description FROM transactions "
-                "ORDER BY created_at DESC, id DESC LIMIT %s",
-                (limit,),
+                "WHERE (%(amount)s::bigint IS NULL OR amount = %(amount)s::bigint) "
+                "AND NOT EXISTS (SELECT 1 FROM unnest(%(words)s::text[]) AS word "
+                "WHERE position(word IN lower(description)) = 0) "
+                "ORDER BY created_at DESC, id DESC LIMIT %(limit)s",
+                {"amount": amount, "words": text.lower().split(), "limit": limit},
             ).fetchall()
         return [(row[0], Transaction(*row[1:])) for row in rows]
 

@@ -64,6 +64,21 @@ class DatabaseTest(unittest.TestCase):
         self.assertIsNone(self.db.get_transaction(old_id))
         self.assertEqual(self.db.recent_transactions(10), [(new_id, new)])
 
+    def test_cari_transaksi(self):
+        self.db.add_transaction("keluar", 25_000, "Kopi susu", "a")
+        self.db.add_transaction("keluar", 30_000, "kopi 100% robusta", "b")
+        for query, expected in {
+            ("KOPI",): 2,
+            ("susu kopi",): 1,
+            ("kopi", 30_000): 1,
+            ("", 25_000): 1,
+            ("%",): 1,
+            ("teh",): 0,
+        }.items():
+            with self.subTest(query=query):
+                found = self.db.recent_transactions(10, *query)
+                self.assertEqual(len(found), expected)
+
     def test_catatan_ganda_dicegah(self):
         self.db.add_transaction("keluar", 25_000, "kopi", "a")
         self.assertEqual(
