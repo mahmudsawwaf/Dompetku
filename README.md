@@ -32,6 +32,16 @@ koreksi dengan kalimat biasa, dan **Batal** membuang daftarnya.
 | `/keluar 25rb kopi` | Mencatat pengeluaran |
 | `/saldo` | Melihat sisa saldo |
 
+## Menjalankan di Render
+
+`render.yaml` berisi pengaturannya. Buat **Blueprint** dari repository ini di Render,
+lalu isi nilai rahasia yang diminta. Di sana bot memakai webhook, jadi pesan Telegram
+membangunkan server yang sedang tidur.
+
+Selama bot aktif di Render, program di laptop menolak berjalan agar tidak bentrok.
+Untuk mengambil alih, matikan dulu di Render lalu jalankan `python -m dompetku --lokal`.
+Setelah itu, jalankan ulang layanan di Render untuk mengembalikannya.
+
 ## Keamanan
 
 Token dan data keuangan tidak boleh masuk ke GitHub. Simpan token hanya di `.env`.

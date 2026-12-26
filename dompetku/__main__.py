@@ -1,5 +1,6 @@
 """Titik awal program. Jalankan dengan: python -m dompetku"""
 
+import os
 import sys
 
 import psycopg
@@ -9,8 +10,15 @@ from telegram.error import InvalidToken
 from dompetku.bot import build_application
 from dompetku.config import ConfigError, load_config
 from dompetku.database import Database
+from dompetku.deploy import (
+    AlreadyDeployedError,
+    refuse_if_deployed,
+    webhook_settings,
+)
 from dompetku.extractor import Extractor
 from dompetku.logs import setup_logging
+
+ALLOWED_UPDATES = [Update.MESSAGE, Update.CALLBACK_QUERY]
 
 
 def main() -> int:
@@ -36,8 +44,18 @@ def main() -> int:
 
     print("DompetKu berjalan. Tekan Ctrl + C untuk berhenti.", flush=True)
     app = build_application(config, database, Extractor(config.gemini_api_key))
+    webhook = webhook_settings(os.environ, config.telegram_bot_token)
     try:
-        app.run_polling(allowed_updates=[Update.MESSAGE, Update.CALLBACK_QUERY])
+        if webhook:
+            app.run_webhook(**webhook, allowed_updates=ALLOWED_UPDATES)
+        else:
+            if "--lokal" not in sys.argv:
+                app.post_init = refuse_if_deployed
+            app.run_polling(allowed_updates=ALLOWED_UPDATES)
+    except AlreadyDeployedError:
+        print("Bot sedang aktif di server, jadi tidak dijalankan di laptop.")
+        print("Untuk mengambil alih: matikan di Render, lalu tambahkan --lokal")
+        return 1
     except InvalidToken:
         # Detail error sengaja tidak ditampilkan karena bisa memuat token.
         print("Token ditolak Telegram. Salin ulang dari @BotFather ke file .env.")
