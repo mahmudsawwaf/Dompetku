@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS pending (
     items jsonb NOT NULL,
     prompt_id bigint
 );
+CREATE TABLE IF NOT EXISTS processed_updates (
+    key text PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 """
 
 INSERT_TRANSACTION = """
@@ -55,6 +59,19 @@ class Database:
     def setup(self) -> None:
         with self._connect() as conn:
             conn.execute(SCHEMA)
+
+    def claim_update(self, key: str) -> bool:
+        """True hanya untuk yang pertama kali memproses pesan ini."""
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM processed_updates "
+                "WHERE created_at < now() - interval '7 days'"
+            )
+            cursor = conn.execute(
+                "INSERT INTO processed_updates (key) VALUES (%s) ON CONFLICT DO NOTHING",
+                (key,),
+            )
+            return cursor.rowcount == 1
 
     def balance(self) -> int:
         with self._connect() as conn:

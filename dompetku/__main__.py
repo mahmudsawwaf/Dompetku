@@ -1,27 +1,30 @@
-"""Titik awal program. Jalankan dengan: python -m dompetku"""
+"""Menjalankan bot di laptop.
 
-import os
+python -m dompetku                       menjalankan bot
+python -m dompetku --lokal               mengambil alih dari server
+python -m dompetku --pasang https://...  mengaktifkan bot di server
+"""
+
+import asyncio
 import sys
 
 import psycopg
-from telegram import Update
-from telegram.error import InvalidToken
+from telegram.error import InvalidToken, TelegramError
 
 from dompetku.bot import build_application
 from dompetku.config import ConfigError, load_config
 from dompetku.database import Database
 from dompetku.deploy import (
+    ALLOWED_UPDATES,
     AlreadyDeployedError,
+    install_webhook,
     refuse_if_deployed,
-    webhook_settings,
 )
 from dompetku.extractor import Extractor
 from dompetku.logs import setup_logging
 
-ALLOWED_UPDATES = [Update.MESSAGE, Update.CALLBACK_QUERY]
 
-
-def main() -> int:
+def main(args: list[str]) -> int:
     try:
         config = load_config()
     except ConfigError as error:
@@ -29,32 +32,36 @@ def main() -> int:
         print("Periksa file .env (contohnya ada di .env.example).")
         return 1
 
-    setup_logging(
-        config.telegram_bot_token,
-        config.database_url,
-        config.database_password,
-        config.gemini_api_key,
-    )
+    setup_logging(*config.secrets())
     database = Database(config.database_url)
+    app = build_application(config, database, Extractor(config.gemini_api_key))
+
+    if args[:1] == ["--pasang"] and len(args) == 2:
+        try:
+            url = asyncio.run(install_webhook(app, config, args[1]))
+        except (ValueError, TelegramError) as error:
+            print(f"Gagal mengaktifkan bot di server: {type(error).__name__}")
+            return 1
+        print(f"Telegram sekarang mengirim pesan ke {url}")
+        return 0
+    if args not in ([], ["--lokal"]):
+        print("Perintah tidak dikenal. Pilihannya: --lokal atau --pasang https://...")
+        return 1
+
     try:
         database.setup()
     except psycopg.OperationalError:
         print("Database tidak bisa dihubungi. Periksa internet dan DATABASE_URL.")
         return 1
 
+    if not args:
+        app.post_init = refuse_if_deployed
     print("DompetKu berjalan. Tekan Ctrl + C untuk berhenti.", flush=True)
-    app = build_application(config, database, Extractor(config.gemini_api_key))
-    webhook = webhook_settings(os.environ, config.telegram_bot_token)
     try:
-        if webhook:
-            app.run_webhook(**webhook, allowed_updates=ALLOWED_UPDATES)
-        else:
-            if "--lokal" not in sys.argv:
-                app.post_init = refuse_if_deployed
-            app.run_polling(allowed_updates=ALLOWED_UPDATES)
+        app.run_polling(allowed_updates=ALLOWED_UPDATES)
     except AlreadyDeployedError:
         print("Bot sedang aktif di server, jadi tidak dijalankan di laptop.")
-        print("Untuk mengambil alih: matikan di Render, lalu tambahkan --lokal")
+        print("Untuk mengambil alih, tambahkan --lokal")
         return 1
     except InvalidToken:
         # Detail error sengaja tidak ditampilkan karena bisa memuat token.
@@ -64,4 +71,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

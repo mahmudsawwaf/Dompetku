@@ -29,6 +29,15 @@ class Config:
     database_password: str = field(repr=False)
     gemini_api_key: str = field(repr=False)
 
+    def secrets(self) -> tuple[str, ...]:
+        """Semua nilai yang harus disensor dari log."""
+        return (
+            self.telegram_bot_token,
+            self.database_url,
+            self.database_password,
+            self.gemini_api_key,
+        )
+
 
 def _parse_database_url(url: str) -> str:
     """Memeriksa alamat database dan mengembalikan kata sandinya."""

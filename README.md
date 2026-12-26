@@ -32,15 +32,16 @@ koreksi dengan kalimat biasa, dan **Batal** membuang daftarnya.
 | `/keluar 25rb kopi` | Mencatat pengeluaran |
 | `/saldo` | Melihat sisa saldo |
 
-## Menjalankan di Render
+## Menjalankan di Vercel
 
-`render.yaml` berisi pengaturannya. Buat **Blueprint** dari repository ini di Render,
-lalu isi nilai rahasia yang diminta. Di sana bot memakai webhook, jadi pesan Telegram
-membangunkan server yang sedang tidur.
+1. Impor repository ini di Vercel dan isi empat nilai dari `.env.example` sebagai
+   Environment Variables.
+2. Setelah selesai, aktifkan dari laptop:
+   `python -m dompetku --pasang https://nama-proyek.vercel.app`
 
-Selama bot aktif di Render, program di laptop menolak berjalan agar tidak bentrok.
-Untuk mengambil alih, matikan dulu di Render lalu jalankan `python -m dompetku --lokal`.
-Setelah itu, jalankan ulang layanan di Render untuk mengembalikannya.
+Telegram lalu mengirim setiap pesan ke Vercel, jadi laptop boleh mati. Selama itu,
+program di laptop menolak berjalan agar tidak bentrok. Untuk mengambil alih, jalankan
+`python -m dompetku --lokal`, dan ulangi langkah 2 untuk mengembalikannya.
 
 ## Keamanan
 

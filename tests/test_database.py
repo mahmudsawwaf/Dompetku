@@ -24,7 +24,7 @@ class DatabaseTest(unittest.TestCase):
         if host not in ("localhost", "127.0.0.1"):
             self.fail("Tes database hanya boleh memakai database lokal")
         with psycopg.connect(URL) as conn:
-            conn.execute("DROP TABLE IF EXISTS transactions, opening_balance, pending")
+            conn.execute("DROP TABLE IF EXISTS transactions, opening_balance, pending, processed_updates")
         self.db = Database(URL)
         self.db.setup()
 
@@ -87,6 +87,12 @@ class DatabaseTest(unittest.TestCase):
             self.db.save_pending(pending_id)
         self.assertEqual(self.db.balance(), 0)
         self.assertTrue(self.db.cancel_pending(pending_id))
+
+    def test_pesan_kiriman_ulang_hanya_diklaim_sekali(self):
+        with ThreadPoolExecutor(5) as pool:
+            results = list(pool.map(self.db.claim_update, ["1:1"] * 5))
+        self.assertEqual(results.count(True), 1)
+        self.assertTrue(self.db.claim_update("1:2"))
 
     def test_teks_berbahaya_disimpan_sebagai_teks(self):
         text = "x'); DROP TABLE transactions; --"
